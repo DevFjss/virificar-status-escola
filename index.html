@@ -1,0 +1,3114 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Consulta de Situação Escolar — Dados Aptas (SEC)</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Supabase JS v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- SheetJS com suporte a estilos (xlsx-js-style) para cabeçalho azul e fonte branca -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+
+  <!-- jsPDF & jsPDF-AutoTable -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+  <style>
+    /* ==========================================================================
+       VARIÁVEIS DE TEMA (ESCURO PADRÃO & CLARO)
+       ========================================================================== */
+    :root {
+      --bg-app: #090b0f;
+      --bg-surface: #11151c;
+      --bg-surface-2: #181e29;
+      --bg-surface-hover: #1f2736;
+      --bg-input: #0d1017;
+      --border-color: #252e3f;
+      --border-strong: #37435a;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --accent-blue: #2563eb;
+      --accent-blue-hover: #1d4ed8;
+      --accent-blue-soft: rgba(37, 99, 235, 0.16);
+
+      /* Destaque Amarelo Ouro para itens diferentes de APTA e Funil Ativo */
+      --gold: #ffd700;
+      --amber: #f59e0b;
+      --non-apta-text: #fde047;
+      --non-apta-bg: rgba(250, 204, 21, 0.11);
+      --non-apta-bg-hover: rgba(250, 204, 21, 0.18);
+      --non-apta-border: rgba(250, 204, 21, 0.35);
+      /* Fundos sólidos equivalentes para a coluna sticky de checkbox */
+      --non-apta-sticky-bg: #2a2818;
+      --non-apta-sticky-bg-hover: #3b3719;
+
+      --apta-text: #34d399;
+      --apta-bg: rgba(16, 185, 129, 0.14);
+
+      --danger: #ef4444;
+      --shadow-lg: 0 20px 35px -10px rgba(0, 0, 0, 0.65);
+      --shadow-popover: 0 16px 32px rgba(0, 0, 0, 0.75);
+    }
+
+    html.light {
+      --bg-app: #f1f5f9;
+      --bg-surface: #ffffff;
+      --bg-surface-2: #f8fafc;
+      --bg-surface-hover: #eef2f6;
+      --bg-input: #ffffff;
+      --border-color: #cbd5e1;
+      --border-strong: #94a3b8;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+
+      --accent-blue: #1d4ed8;
+      --accent-blue-hover: #1e40af;
+      --accent-blue-soft: rgba(29, 78, 216, 0.1);
+
+      /* Destaque Amarelo no Tema Claro com alto contraste e legibilidade */
+      --gold: #eab308;
+      --amber: #d97706;
+      --non-apta-text: #92400e;
+      --non-apta-bg: #fef08a;
+      --non-apta-bg-hover: #fde047;
+      --non-apta-border: #eab308;
+      --non-apta-sticky-bg: #fef08a;
+      --non-apta-sticky-bg-hover: #fde047;
+
+      --apta-text: #047857;
+      --apta-bg: #d1fae5;
+
+      --danger: #dc2626;
+      --shadow-lg: 0 10px 25px -5px rgba(15, 23, 42, 0.08);
+      --shadow-popover: 0 14px 28px rgba(15, 23, 42, 0.18);
+    }
+
+    /* ==========================================================================
+       RESET & BASE
+       ========================================================================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.25s ease, color 0.25s ease;
+      overflow-x: hidden;
+    }
+
+    /* Scrollbars customizadas */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--bg-app);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       TOPBAR / CABEÇALHO SUPERIOR
+       ========================================================================== */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-color);
+      padding: 0.85rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+      flex-shrink: 0;
+    }
+
+    .brand-text h1 {
+      font-size: 1.08rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      line-height: 1.25;
+    }
+
+    .brand-text p {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    /* Botões padrão */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      padding: 0.55rem 0.95rem;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      border: 1px solid var(--border-color);
+      background: var(--bg-surface-2);
+      color: var(--text-primary);
+      transition: all 0.18s ease;
+      user-select: none;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--bg-surface-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent-blue);
+      border-color: var(--accent-blue);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-blue-hover);
+      border-color: var(--accent-blue-hover);
+    }
+
+    .btn-excel {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.4);
+      color: #10b981;
+    }
+    html.light .btn-excel {
+      background: #ecfdf5;
+      border-color: #6ee7b7;
+      color: #047857;
+    }
+    .btn-excel:hover:not(:disabled) {
+      background: rgba(16, 185, 129, 0.24);
+    }
+
+    .btn-pdf {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #f87171;
+    }
+    html.light .btn-pdf {
+      background: #fef2f2;
+      border-color: #fca5a5;
+      color: #b91c1c;
+    }
+    .btn-pdf:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.24);
+    }
+
+    /* Botão "Bola" de Tema Claro/Escuro lá no topo */
+    .theme-orb-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 2px solid var(--border-strong);
+      background: radial-gradient(circle at 30% 30%, #334155, #0f172a);
+      color: #ffd700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 2px rgba(255, 255, 255, 0.2);
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.3s ease, border-color 0.3s ease;
+    }
+
+    html.light .theme-orb-btn {
+      background: radial-gradient(circle at 30% 30%, #fef08a, #f59e0b);
+      color: #ffffff;
+      border-color: #d97706;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4), inset 0 1px 3px rgba(255, 255, 255, 0.7);
+    }
+
+    .theme-orb-btn:hover {
+      transform: scale(1.1) rotate(12deg);
+    }
+
+    .spin {
+      animation: spin 0.85s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* ==========================================================================
+       CONTAINER PRINCIPAL & PAINEL DE ENTRADA
+       ========================================================================== */
+    .main-container {
+      width: 100%;
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 1.25rem 1.5rem 2.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.15rem;
+      flex: 1;
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 1.15rem 1.25rem;
+      box-shadow: var(--shadow-lg);
+    }
+
+    .input-section-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .input-section-title {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.92rem;
+      font-weight: 700;
+    }
+
+    .code-badges {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      font-size: 0.78rem;
+    }
+
+    .badge-pill {
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .badge-pill.valid {
+      background: var(--accent-blue-soft);
+      border-color: rgba(59, 130, 246, 0.35);
+      color: #60a5fa;
+    }
+    html.light .badge-pill.valid {
+      color: #1d4ed8;
+    }
+
+    .badge-pill.warn {
+      background: rgba(245, 158, 11, 0.15);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: var(--amber);
+    }
+
+    .badge-pill.error {
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #f87171;
+    }
+    html.light .badge-pill.error {
+      background: #fef2f2;
+      border-color: #f87171;
+      color: #b91c1c;
+    }
+
+    .input-validation-alert {
+      display: none;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-top: 0.65rem;
+      padding: 0.7rem 0.95rem;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      font-size: 0.81rem;
+      line-height: 1.45;
+    }
+    html.light .input-validation-alert {
+      background: #fef2f2;
+      border-color: #f87171;
+      color: #991b1b;
+    }
+    .input-validation-alert.visible {
+      display: flex;
+    }
+    .input-validation-alert button {
+      background: none;
+      border: none;
+      color: inherit;
+      cursor: pointer;
+      font-weight: 800;
+      font-size: 0.9rem;
+      padding: 0 4px;
+      flex-shrink: 0;
+    }
+
+    .code-textarea.has-error {
+      border-color: var(--danger);
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
+    }
+
+    .input-row {
+      display: flex;
+      gap: 0.85rem;
+      align-items: stretch;
+    }
+
+    .code-textarea {
+      flex: 1;
+      min-height: 76px;
+      max-height: 160px;
+      resize: vertical;
+      background: var(--bg-input);
+      border: 1.5px solid var(--border-color);
+      border-radius: 11px;
+      padding: 0.75rem 0.95rem;
+      color: var(--text-primary);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .code-textarea:focus {
+      outline: none;
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 3px var(--accent-blue-soft);
+    }
+
+    .code-textarea::placeholder {
+      color: var(--text-muted);
+      font-family: 'Inter', sans-serif;
+    }
+
+    .input-actions-col {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      min-width: 145px;
+    }
+
+    .btn-apply {
+      flex: 1;
+      font-size: 0.92rem;
+      padding: 0.75rem 1.25rem;
+    }
+
+    .input-hint {
+      margin-top: 0.55rem;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    /* ==========================================================================
+       BARRA DE RESUMO, ALERTA DE NÃO-APTAS E BOLINHA AMARELA
+       ========================================================================== */
+    .summary-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.85rem;
+      padding: 0.85rem 1.15rem;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+    }
+
+    .stats-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .stat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.4rem 0.75rem;
+      border-radius: 10px;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border-color);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .stat-chip strong {
+      font-size: 0.92rem;
+      font-weight: 800;
+    }
+
+    .stat-chip.apta {
+      border-color: rgba(16, 185, 129, 0.35);
+      color: var(--apta-text);
+      background: var(--apta-bg);
+    }
+
+    .stat-chip.alert-yellow {
+      border-color: var(--non-apta-border);
+      background: var(--non-apta-bg);
+      color: var(--non-apta-text);
+    }
+
+    /* Botão "Bolinha Amarela" de Filtro Rápido */
+    .yellow-ball-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.48rem 0.95rem;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-surface-2);
+      color: var(--text-primary);
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .yellow-ball-btn:hover {
+      border-color: #eab308;
+      background: var(--bg-surface-hover);
+    }
+
+    .yellow-ball-btn.active {
+      background: rgba(250, 204, 21, 0.2);
+      border-color: #ffd700;
+      color: var(--non-apta-text);
+      box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.22);
+    }
+
+    .yellow-orb-dot {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 32%, #fef08a, #eab308 65%, #b45309);
+      box-shadow: 0 0 8px rgba(250, 204, 21, 0.85);
+      flex-shrink: 0;
+    }
+
+    /* Banner informativo quando encontra escolas diferentes de APTA */
+    .alert-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      padding: 0.75rem 1.1rem;
+      border-radius: 12px;
+      background: var(--non-apta-bg);
+      border: 1px solid var(--non-apta-border);
+      color: var(--non-apta-text);
+      font-size: 0.84rem;
+    }
+
+    .alert-banner.visible {
+      display: flex;
+    }
+
+    .alert-banner-left {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-weight: 600;
+    }
+
+    /* Barra de filtros ativos */
+    .active-filters-bar {
+      display: none;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0.6rem 1rem;
+      border-radius: 10px;
+      background: var(--bg-surface);
+      border: 1px dashed var(--amber);
+      font-size: 0.79rem;
+    }
+
+    .active-filters-bar.visible {
+      display: flex;
+    }
+
+    .filter-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      background: rgba(250, 204, 21, 0.16);
+      border: 1px solid rgba(250, 204, 21, 0.45);
+      color: var(--non-apta-text);
+      font-weight: 600;
+    }
+
+    .filter-tag button {
+      background: none;
+      border: none;
+      color: inherit;
+      cursor: pointer;
+      font-weight: 800;
+      padding: 0 2px;
+    }
+
+    /* ==========================================================================
+       TABELA INTERATIVA COM REDIMENSIONAMENTO, ORDENAÇÃO E FUNIL
+       ========================================================================== */
+    .table-wrapper {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+      overflow-y: auto;
+      max-height: 62vh;
+      position: relative;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed; /* Essencial para redimensionamento manual preciso */
+      min-width: 920px;
+    }
+
+    table.data-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--bg-surface-2);
+      color: var(--text-primary);
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 2px solid var(--border-strong);
+      border-right: 1px solid var(--border-color);
+      padding: 0;
+      user-select: none;
+      text-align: left;
+    }
+
+    table.data-table thead th:last-child {
+      border-right: none;
+    }
+
+    /* Coluna Fixa (Sticky) de Checkbox */
+    table.data-table th.col-checkbox,
+    table.data-table td.col-checkbox {
+      position: sticky;
+      left: 0;
+      width: 46px;
+      min-width: 46px;
+      max-width: 46px;
+      text-align: center;
+      padding: 0;
+    }
+
+    table.data-table thead th.col-checkbox {
+      z-index: 30;
+      background: var(--bg-surface-2);
+    }
+
+    table.data-table tbody td.col-checkbox {
+      z-index: 15;
+      background: var(--bg-surface);
+    }
+
+    table.data-table tbody tr:hover td.col-checkbox {
+      background: var(--bg-surface-hover);
+    }
+
+    table.data-table tbody tr.row-non-apta td.col-checkbox {
+      background: var(--non-apta-sticky-bg);
+    }
+
+    table.data-table tbody tr.row-non-apta:hover td.col-checkbox {
+      background: var(--non-apta-sticky-bg-hover);
+    }
+
+    table.data-table tbody tr.row-selected td {
+      box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0.08);
+    }
+
+    .row-checkbox-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      padding: 0.65rem 0;
+      cursor: pointer;
+    }
+
+    .table-checkbox {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent-blue);
+      cursor: pointer;
+    }
+
+    .selection-pill {
+      display: none;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.4rem 0.78rem;
+      border-radius: 999px;
+      background: var(--accent-blue-soft);
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      color: #60a5fa;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    html.light .selection-pill {
+      color: #1d4ed8;
+    }
+    .selection-pill.visible {
+      display: inline-flex;
+    }
+    .selection-pill button {
+      background: none;
+      border: none;
+      color: inherit;
+      cursor: pointer;
+      font-weight: 800;
+      font-size: 0.82rem;
+      padding: 0 2px;
+      opacity: 0.85;
+    }
+    .selection-pill button:hover {
+      opacity: 1;
+      text-decoration: underline;
+    }
+
+    .th-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.35rem;
+      padding: 0.78rem 0.75rem;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+
+    .th-sort-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: none;
+      border: none;
+      color: inherit;
+      font: inherit;
+      text-transform: inherit;
+      letter-spacing: inherit;
+      cursor: pointer;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      text-align: left;
+      padding: 2px 0;
+    }
+
+    .th-sort-btn:hover {
+      color: #60a5fa;
+    }
+    html.light .th-sort-btn:hover {
+      color: var(--accent-blue);
+    }
+
+    .sort-indicator {
+      font-size: 0.72rem;
+      opacity: 0.55;
+      flex-shrink: 0;
+    }
+    .sort-indicator.active {
+      opacity: 1;
+      color: #3b82f6;
+    }
+
+    /* Botão do Funil no Cabeçalho */
+    .funnel-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.16s ease;
+    }
+
+    .funnel-btn:hover {
+      background: var(--bg-surface-hover);
+      color: var(--text-primary);
+      border-color: var(--border-color);
+    }
+
+    /* Funil Ativo em AMARELO OURO */
+    .funnel-btn.has-filter {
+      background: rgba(255, 215, 0, 0.22);
+      border-color: #ffd700;
+      color: #ffd700;
+      box-shadow: 0 0 10px rgba(255, 215, 0, 0.35);
+    }
+    html.light .funnel-btn.has-filter {
+      background: #fef08a;
+      border-color: #ca8a04;
+      color: #a16207;
+    }
+
+    /* Alça de Redimensionamento Manual de Coluna */
+    .col-resizer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 6px;
+      height: 100%;
+      cursor: col-resize;
+      z-index: 25;
+      background: transparent;
+      transition: background-color 0.15s ease;
+    }
+
+    .col-resizer:hover,
+    .col-resizer.resizing {
+      background: var(--accent-blue);
+    }
+
+    /* Linhas e Células */
+    table.data-table tbody tr {
+      transition: background-color 0.14s ease;
+    }
+
+    table.data-table tbody td {
+      padding: 0.72rem 0.75rem;
+      font-size: 0.84rem;
+      border-bottom: 1px solid var(--border-color);
+      border-right: 1px solid var(--border-color);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    table.data-table tbody td:last-child {
+      border-right: none;
+    }
+
+    table.data-table tbody tr:hover td {
+      background-color: var(--bg-surface-hover);
+    }
+
+    /* Destaque Amarelo em TODA A LINHA quando Status != APTA */
+    table.data-table tbody tr.row-non-apta td {
+      background-color: var(--non-apta-bg);
+      color: var(--non-apta-text);
+      font-weight: 600;
+      border-bottom-color: var(--non-apta-border);
+    }
+
+    table.data-table tbody tr.row-non-apta:hover td {
+      background-color: var(--non-apta-bg-hover);
+    }
+
+    .mono-cell {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.22rem 0.62rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .status-badge.apta {
+      background: var(--apta-bg);
+      color: var(--apta-text);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .status-badge.non-apta {
+      background: rgba(250, 204, 21, 0.24);
+      color: var(--non-apta-text);
+      border: 1px solid var(--non-apta-border);
+    }
+
+    .empty-state {
+      padding: 3.2rem 1.5rem;
+      text-align: center;
+      color: var(--text-secondary);
+    }
+
+    .empty-state h3 {
+      font-size: 1rem;
+      color: var(--text-primary);
+      margin: 0.65rem 0 0.35rem;
+    }
+
+    .empty-state p {
+      font-size: 0.84rem;
+      max-width: 520px;
+      margin: 0 auto;
+      line-height: 1.5;
+    }
+
+    /* ==========================================================================
+       POPOVER DO FILTRO DINÂMICO (FUNIL COM PESQUISA EXATA)
+       ========================================================================== */
+    .filter-popover {
+      position: fixed;
+      z-index: 100;
+      width: 280px;
+      background: var(--bg-surface);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 12px;
+      box-shadow: var(--shadow-popover);
+      padding: 0.8rem;
+      display: none;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    .filter-popover.open {
+      display: flex;
+    }
+
+    .popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 0.45rem;
+    }
+
+    .popover-search-wrap {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .popover-search {
+      width: 100%;
+      padding: 0.48rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 0.82rem;
+      font-family: inherit;
+    }
+
+    .popover-search:focus {
+      outline: none;
+      border-color: var(--amber);
+    }
+
+    .exact-badge {
+      font-size: 0.69rem;
+      color: var(--amber);
+      font-weight: 600;
+    }
+
+    .popover-bulk-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
+    }
+
+    .bulk-link {
+      background: none;
+      border: none;
+      color: #60a5fa;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    html.light .bulk-link {
+      color: var(--accent-blue);
+    }
+    .bulk-link:hover {
+      text-decoration: underline;
+    }
+
+    .popover-options-list {
+      max-height: 200px;
+      overflow-y: auto;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      background: var(--bg-input);
+      padding: 0.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+
+    .popover-option-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.35rem 0.45rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .popover-option-item:hover {
+      background: var(--bg-surface-hover);
+    }
+
+    .popover-option-item input[type="checkbox"] {
+      accent-color: var(--accent-blue);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .popover-option-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+
+    .popover-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.5rem;
+      padding-top: 0.35rem;
+      border-top: 1px solid var(--border-color);
+    }
+
+    /* ==========================================================================
+       TOAST NOTIFICATIONS
+       ========================================================================== */
+    .toast-container {
+      position: fixed;
+      bottom: 1.25rem;
+      right: 1.25rem;
+      z-index: 200;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      max-width: 380px;
+    }
+
+    .toast {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-left: 4px solid var(--accent-blue);
+      color: var(--text-primary);
+      padding: 0.75rem 1rem;
+      border-radius: 10px;
+      box-shadow: var(--shadow-popover);
+      font-size: 0.83rem;
+      font-weight: 500;
+      animation: slideIn 0.22s ease;
+    }
+
+    .toast.warning { border-left-color: #eab308; }
+    .toast.error { border-left-color: #ef4444; }
+    .toast.success { border-left-color: #10b981; }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ==========================================================================
+       RESPONSIVIDADE
+       ========================================================================== */
+    @media (max-width: 768px) {
+      .topbar {
+        padding: 0.75rem 1rem;
+      }
+      .main-container {
+        padding: 0.9rem 0.85rem 2rem;
+      }
+      .input-row {
+        flex-direction: column;
+      }
+      .input-actions-col {
+        flex-direction: row;
+        width: 100%;
+      }
+      .topbar-actions .btn span {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ========================================================================
+       CABEÇALHO SUPERIOR (TOPBAR)
+       ======================================================================== -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+          <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Consulta de Situação Escolar — Dados Aptas</h1>
+        <p>Base Supabase • Verificação de Códigos SEC (até 7 dígitos) e Alertas de Situação</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <!-- Exportar Excel (.xlsx) -->
+      <button type="button" id="btnExportExcel" class="btn btn-excel" title="Exportar tabela filtrada para Excel (.xlsx) com cabeçalho azul" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="8" y1="13" x2="16" y2="17"/>
+          <line x1="16" y1="13" x2="8" y2="17"/>
+        </svg>
+        <span>Exportar Excel</span>
+      </button>
+
+      <!-- Exportar PDF (.pdf) -->
+      <button type="button" id="btnExportPdf" class="btn btn-pdf" title="Exportar tabela filtrada para PDF" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <path d="M9 15h6"/>
+          <path d="M9 11h6"/>
+        </svg>
+        <span>Exportar PDF</span>
+      </button>
+
+      <!-- Botão de Atualização -->
+      <button type="button" id="btnRefresh" class="btn" title="Atualizar dados do Supabase">
+        <svg id="refreshIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="23 4 23 10 17 10"/>
+          <polyline points="1 20 1 14 7 14"/>
+          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+        </svg>
+        <span>Atualizar</span>
+      </button>
+
+      <!-- Botão "Bola" de Tema Claro/Escuro lá em cima -->
+      <button type="button" id="btnThemeOrb" class="theme-orb-btn" title="Alternar Tema Escuro / Claro" aria-label="Alternar Tema">
+        <svg id="themeIconSun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+          <circle cx="12" cy="12" r="5"/>
+          <line x1="12" y1="1" x2="12" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="23"/>
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+          <line x1="1" y1="12" x2="3" y2="12"/>
+          <line x1="21" y1="12" x2="23" y2="12"/>
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+        </svg>
+        <svg id="themeIconMoon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       CONTEÚDO PRINCIPAL
+       ======================================================================== -->
+  <main class="main-container">
+
+    <!-- CAIXA DE ENTRADA DE CÓDIGOS SEC + BOTÃO APLICAR -->
+    <section class="card" aria-label="Entrada de Códigos SEC">
+      <div class="input-section-header">
+        <div class="input-section-title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+            <line x1="7" y1="9" x2="17" y2="9"/>
+            <line x1="7" y1="13" x2="13" y2="13"/>
+          </svg>
+          <span>Códigos SEC para Consulta (máximo de 7 dígitos por código)</span>
+        </div>
+
+        <div class="code-badges">
+          <span id="badgeValidCount" class="badge-pill valid">0 códigos válidos</span>
+          <span id="badgeTruncatedCount" class="badge-pill error" style="display:none;">0 código(s) com mais de 7 dígitos</span>
+        </div>
+      </div>
+
+      <div class="input-row">
+        <textarea
+          id="secCodesInput"
+          class="code-textarea"
+          placeholder="Cole aqui os códigos SEC (separados por quebra de linha, espaço, vírgula ou ponto e vírgula). Limite estrito de até 7 dígitos por código..."
+          spellcheck="false"
+        ></textarea>
+
+        <div class="input-actions-col">
+          <button type="button" id="btnApplyCodes" class="btn btn-primary btn-apply">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <span>Aplicar</span>
+          </button>
+          <button type="button" id="btnClearInput" class="btn" title="Limpar caixa e resultados">
+            Limpar Tudo
+          </button>
+        </div>
+      </div>
+
+      <!-- Aviso detalhado quando um ou mais códigos excedem 7 dígitos -->
+      <div id="inputValidationAlert" class="input-validation-alert" role="alert">
+        <div id="inputValidationAlertText"></div>
+        <button type="button" id="btnCloseInputAlert" title="Fechar aviso">✕</button>
+      </div>
+
+      <div class="input-hint">
+        <span>Bloqueio automático: códigos com <strong>8 ou mais dígitos</strong> não podem ser colados ou digitados (limite de até 7 dígitos por código).</span>
+        <span>Atalho: <strong>Ctrl + Enter</strong> para aplicar</span>
+      </div>
+    </section>
+
+    <!-- BANNER DE ALERTA QUANDO ENCONTRA SITUAÇÃO DIFERENTE DE APTA -->
+    <div id="nonAptaAlertBanner" class="alert-banner" role="status">
+      <div class="alert-banner-left">
+        <span class="yellow-orb-dot"></span>
+        <span id="nonAptaAlertText">Atenção: foram encontradas escolas com situação diferente de APTA destacadas em amarelo.</span>
+      </div>
+      <div id="nonAptaBreakdown" style="font-size:0.79rem; font-weight:700;"></div>
+    </div>
+
+    <!-- BARRA DE RESUMO E BOTÃO BOLINHA AMARELA -->
+    <section class="summary-toolbar" aria-label="Resumo e Filtro Rápido">
+      <div class="stats-group">
+        <div class="stat-chip">
+          <span>Buscados:</span>
+          <strong id="statSearched">0</strong>
+        </div>
+        <div class="stat-chip">
+          <span>Encontrados:</span>
+          <strong id="statFound">0</strong>
+        </div>
+        <div class="stat-chip apta">
+          <span>APTA (OK):</span>
+          <strong id="statApta">0</strong>
+        </div>
+        <div class="stat-chip alert-yellow">
+          <span>Diferente de APTA:</span>
+          <strong id="statNonApta">0</strong>
+        </div>
+        <div class="stat-chip" id="statNotFoundChip" style="display:none;">
+          <span>Não encontrados:</span>
+          <strong id="statNotFound">0</strong>
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+        <!-- Indicador discreto de linhas marcadas via checkbox -->
+        <div id="selectionPill" class="selection-pill">
+          <span id="selectionCountText">0 selecionada(s)</span>
+          <button type="button" id="btnClearSelection" title="Desmarcar todas as linhas">✕</button>
+        </div>
+
+        <!-- BOTÃO BOLINHA AMARELA: Filtra o que está destacado em amarelo (diferente de APTA) -->
+        <button type="button" id="btnYellowFilter" class="yellow-ball-btn" title="Filtrar apenas registros destacados em amarelo (situação diferente de APTA)">
+          <span class="yellow-orb-dot"></span>
+          <span>Filtrar Amarelos (<span id="yellowBtnCount">0</span>)</span>
+        </button>
+
+        <button type="button" id="btnResetAllFilters" class="btn" style="display:none;">
+          Limpar Filtros
+        </button>
+      </div>
+    </section>
+
+    <!-- INDICADOR DE FILTROS ATIVOS NAS COLUNAS -->
+    <div id="activeFiltersBar" class="active-filters-bar">
+      <strong style="color:var(--amber);">Filtros ativos:</strong>
+      <div id="activeFiltersList" style="display:flex; flex-wrap:wrap; gap:0.4rem;"></div>
+    </div>
+
+    <!-- TABELA DE RESULTADOS -->
+    <section class="table-wrapper" aria-label="Tabela de Resultados">
+      <div class="table-scroll" id="tableScrollContainer">
+        <table class="data-table" id="resultsTable">
+          <colgroup id="tableColGroup">
+            <col style="width: 46px;" />
+            <col style="width: 95px;" />
+            <col style="width: 190px;" />
+            <col style="width: 135px;" />
+            <col style="width: 145px;" />
+            <col style="width: 360px;" />
+            <col style="width: 175px;" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="col-checkbox" title="Selecionar / desmarcar todas as linhas visíveis">
+                <label class="row-checkbox-wrap">
+                  <input type="checkbox" id="selectAllRowsCheckbox" class="table-checkbox" aria-label="Selecionar todas as linhas visíveis" />
+                </label>
+              </th>
+
+              <th data-col="nte">
+                <div class="th-inner">
+                  <button type="button" class="th-sort-btn" data-sort="nte">
+                    <span>NTE</span>
+                    <span class="sort-indicator" id="sort-nte">⇅</span>
+                  </button>
+                  <button type="button" class="funnel-btn" data-funnel="nte" title="Filtrar coluna NTE">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z"/>
+                    </svg>
+                  </button>
+                  <div class="col-resizer" data-resize="1" title="Arraste para redimensionar"></div>
+                </div>
+              </th>
+
+              <th data-col="municipio">
+                <div class="th-inner">
+                  <button type="button" class="th-sort-btn" data-sort="municipio">
+                    <span>Município</span>
+                    <span class="sort-indicator" id="sort-municipio">⇅</span>
+                  </button>
+                  <button type="button" class="funnel-btn" data-funnel="municipio" title="Filtrar coluna Município">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z"/>
+                    </svg>
+                  </button>
+                  <div class="col-resizer" data-resize="2" title="Arraste para redimensionar"></div>
+                </div>
+              </th>
+
+              <th data-col="cod_sec">
+                <div class="th-inner">
+                  <button type="button" class="th-sort-btn" data-sort="cod_sec">
+                    <span>Código SEC</span>
+                    <span class="sort-indicator" id="sort-cod_sec">⇅</span>
+                  </button>
+                  <button type="button" class="funnel-btn" data-funnel="cod_sec" title="Filtrar coluna Código SEC">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z"/>
+                    </svg>
+                  </button>
+                  <div class="col-resizer" data-resize="3" title="Arraste para redimensionar"></div>
+                </div>
+              </th>
+
+              <th data-col="cod_inep">
+                <div class="th-inner">
+                  <button type="button" class="th-sort-btn" data-sort="cod_inep">
+                    <span>Código INEP</span>
+                    <span class="sort-indicator" id="sort-cod_inep">⇅</span>
+                  </button>
+                  <button type="button" class="funnel-btn" data-funnel="cod_inep" title="Filtrar coluna Código INEP">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z"/>
+                    </svg>
+                  </button>
+                  <div class="col-resizer" data-resize="4" title="Arraste para redimensionar"></div>
+                </div>
+              </th>
+
+              <th data-col="unidade_escolar">
+                <div class="th-inner">
+                  <button type="button" class="th-sort-btn" data-sort="unidade_escolar">
+                    <span>Unidade Escolar</span>
+                    <span class="sort-indicator" id="sort-unidade_escolar">⇅</span>
+                  </button>
+                  <button type="button" class="funnel-btn" data-funnel="unidade_escolar" title="Filtrar coluna Unidade Escolar">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z"/>
+                    </svg>
+                  </button>
+                  <div class="col-resizer" data-resize="5" title="Arraste para redimensionar"></div>
+                </div>
+              </th>
+
+              <th data-col="status">
+                <div class="th-inner">
+                  <button type="button" class="th-sort-btn" data-sort="status">
+                    <span>Status</span>
+                    <span class="sort-indicator" id="sort-status">⇅</span>
+                  </button>
+                  <button type="button" class="funnel-btn" data-funnel="status" title="Filtrar coluna Status">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z"/>
+                    </svg>
+                  </button>
+                  <div class="col-resizer" data-resize="6" title="Arraste para redimensionar"></div>
+                </div>
+              </th>
+            </tr>
+          </thead>
+
+          <tbody id="tableBody">
+            <tr>
+              <td colspan="7">
+                <div class="empty-state">
+                  <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.65;">
+                    <ellipse cx="12" cy="5" rx="9" ry="3"/>
+                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+                  </svg>
+                  <h3>Nenhuma consulta realizada ainda</h3>
+                  <p>Cole os códigos SEC (até 7 dígitos) na caixa acima e clique em <strong>Aplicar</strong> para consultar a tabela <code>dados_aptas</code> no Supabase.</p>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       POPOVER DE FILTRO DINÂMICO POR COLUNA (FUNIL COM BUSCA EXATA)
+       ======================================================================== -->
+  <div id="filterPopover" class="filter-popover" role="dialog" aria-label="Filtro da coluna">
+    <div class="popover-header">
+      <span id="popoverTitle">Filtrar Coluna</span>
+      <button type="button" id="btnClosePopover" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:1rem;">✕</button>
+    </div>
+
+    <div class="popover-search-wrap">
+      <input
+        type="text"
+        id="popoverSearchInput"
+        class="popover-search"
+        placeholder="Pesquisa exata (ex: 1 traz só 1)..."
+        autocomplete="off"
+      />
+      <span class="exact-badge">Modo Pesquisa Exata: "1" não traz "11", "12"...</span>
+    </div>
+
+    <div class="popover-bulk-actions">
+      <button type="button" id="btnPopoverSelectAll" class="bulk-link">Marcar todos</button>
+      <button type="button" id="btnPopoverUnselectAll" class="bulk-link">Desmarcar todos</button>
+    </div>
+
+    <div id="popoverOptionsList" class="popover-options-list"></div>
+
+    <div class="popover-footer">
+      <button type="button" id="btnPopoverClear" class="btn" style="padding:0.4rem 0.75rem; font-size:0.78rem;">Limpar</button>
+      <button type="button" id="btnPopoverApply" class="btn btn-primary" style="padding:0.4rem 0.85rem; font-size:0.78rem;">Aplicar</button>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- ========================================================================
+       LÓGICA JAVASCRIPT COMPLETA
+       ======================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* ----------------------------------------------------------------------
+         1. CONFIGURAÇÃO DO SUPABASE
+         ---------------------------------------------------------------------- */
+      const SUPABASE_URL = "https://vsubudeifwpdzxwoayij.supabase.co";
+      const SUPABASE_KEY = "sb_publishable_vrBHcx43pZg3MWhYv8Wl-w_hd09KwTP";
+      const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+      const COLUMN_LABELS = {
+        nte: 'NTE',
+        municipio: 'Município',
+        cod_sec: 'Código SEC',
+        cod_inep: 'Código INEP',
+        unidade_escolar: 'Unidade Escolar',
+        status: 'Status'
+      };
+
+      const NUMERIC_COLUMNS = new Set(['nte', 'cod_sec', 'cod_inep']);
+
+      /* ----------------------------------------------------------------------
+         2. ESTADO DA APLICAÇÃO
+         ---------------------------------------------------------------------- */
+      const state = {
+        rawData: [],           // Todos os registros retornados do Supabase
+        filteredData: [],      // Registros após aplicar funis + bolinha amarela + ordenação
+        selectedRowIds: new Set(), // IDs únicos das linhas marcadas via checkbox
+        lastSearchedCodes: [], // Últimos códigos válidos buscados
+        notFoundCodes: [],     // Códigos não encontrados na tabela
+        columnFilters: {},     // { colKey: Set(['valor1', 'valor2']) }
+        onlyYellowFilter: false, // Estado da "Bolinha Amarela"
+        sortColumn: null,
+        sortDirection: 'asc',  // 'asc' | 'desc'
+        activeFunnelCol: null, // Coluna cujo popover está aberto no momento
+        tempSelectedSet: new Set()
+      };
+
+      /* ----------------------------------------------------------------------
+         3. REFERÊNCIAS DO DOM
+         ---------------------------------------------------------------------- */
+      const dom = {
+        html: document.documentElement,
+        btnThemeOrb: document.getElementById('btnThemeOrb'),
+        themeIconSun: document.getElementById('themeIconSun'),
+        themeIconMoon: document.getElementById('themeIconMoon'),
+        btnRefresh: document.getElementById('btnRefresh'),
+        refreshIcon: document.getElementById('refreshIcon'),
+        btnExportExcel: document.getElementById('btnExportExcel'),
+        btnExportPdf: document.getElementById('btnExportPdf'),
+
+        secCodesInput: document.getElementById('secCodesInput'),
+        btnApplyCodes: document.getElementById('btnApplyCodes'),
+        btnClearInput: document.getElementById('btnClearInput'),
+        badgeValidCount: document.getElementById('badgeValidCount'),
+        badgeTruncatedCount: document.getElementById('badgeTruncatedCount'),
+        inputValidationAlert: document.getElementById('inputValidationAlert'),
+        inputValidationAlertText: document.getElementById('inputValidationAlertText'),
+        btnCloseInputAlert: document.getElementById('btnCloseInputAlert'),
+
+        nonAptaAlertBanner: document.getElementById('nonAptaAlertBanner'),
+        nonAptaAlertText: document.getElementById('nonAptaAlertText'),
+        nonAptaBreakdown: document.getElementById('nonAptaBreakdown'),
+
+        statSearched: document.getElementById('statSearched'),
+        statFound: document.getElementById('statFound'),
+        statApta: document.getElementById('statApta'),
+        statNonApta: document.getElementById('statNonApta'),
+        statNotFoundChip: document.getElementById('statNotFoundChip'),
+        statNotFound: document.getElementById('statNotFound'),
+
+        btnYellowFilter: document.getElementById('btnYellowFilter'),
+        yellowBtnCount: document.getElementById('yellowBtnCount'),
+        btnResetAllFilters: document.getElementById('btnResetAllFilters'),
+
+        selectionPill: document.getElementById('selectionPill'),
+        selectionCountText: document.getElementById('selectionCountText'),
+        btnClearSelection: document.getElementById('btnClearSelection'),
+        selectAllRowsCheckbox: document.getElementById('selectAllRowsCheckbox'),
+
+        activeFiltersBar: document.getElementById('activeFiltersBar'),
+        activeFiltersList: document.getElementById('activeFiltersList'),
+
+        tableBody: document.getElementById('tableBody'),
+        tableColGroup: document.getElementById('tableColGroup'),
+
+        filterPopover: document.getElementById('filterPopover'),
+        popoverTitle: document.getElementById('popoverTitle'),
+        btnClosePopover: document.getElementById('btnClosePopover'),
+        popoverSearchInput: document.getElementById('popoverSearchInput'),
+        btnPopoverSelectAll: document.getElementById('btnPopoverSelectAll'),
+        btnPopoverUnselectAll: document.getElementById('btnPopoverUnselectAll'),
+        popoverOptionsList: document.getElementById('popoverOptionsList'),
+        btnPopoverClear: document.getElementById('btnPopoverClear'),
+        btnPopoverApply: document.getElementById('btnPopoverApply'),
+
+        toastContainer: document.getElementById('toastContainer')
+      };
+
+      /* ----------------------------------------------------------------------
+         4. UTILITÁRIOS (TEMA, STATUS APTA, ESCAPE HTML, TOAST)
+         ---------------------------------------------------------------------- */
+      function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function isStatusApta(statusValue) {
+        if (!statusValue) return false;
+        const normalized = String(statusValue)
+          .trim()
+          .toUpperCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return normalized === 'APTA';
+      }
+
+      function showToast(message, type = 'info') {
+        const toast = document.createElement('div');
+        toast.className = `toast ${type}`;
+        toast.textContent = message;
+        dom.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(8px)';
+          toast.style.transition = 'all 0.25s ease';
+          setTimeout(() => toast.remove(), 260);
+        }, 4200);
+      }
+
+      /* ----------------------------------------------------------------------
+         5. ALTERNÂNCIA DE TEMA ESCURO / CLARO (BOLA NO TOPO)
+         ---------------------------------------------------------------------- */
+      function applyTheme(theme) {
+        const isLight = theme === 'light';
+        dom.html.classList.toggle('light', isLight);
+        dom.html.classList.toggle('dark', !isLight);
+        dom.themeIconSun.style.display = isLight ? 'block' : 'none';
+        dom.themeIconMoon.style.display = isLight ? 'none' : 'block';
+        try {
+          localStorage.setItem('sec_dados_aptas_theme', theme);
+        } catch (_) {}
+      }
+
+      (function initTheme() {
+        let savedTheme = 'dark';
+        try {
+          savedTheme = localStorage.getItem('sec_dados_aptas_theme') || 'dark';
+        } catch (_) {}
+        applyTheme(savedTheme);
+      })();
+
+      dom.btnThemeOrb.addEventListener('click', () => {
+        const nextTheme = dom.html.classList.contains('light') ? 'dark' : 'light';
+        applyTheme(nextTheme);
+      });
+
+      /* ----------------------------------------------------------------------
+         6. PARSER E VALIDAÇÃO ESTRITA DOS CÓDIGOS SEC (MÁXIMO DE 7 DÍGITOS)
+         ---------------------------------------------------------------------- */
+      function inspectSecCodes(rawText) {
+        if (!rawText || !rawText.trim()) {
+          return { validCodes: [], invalidCodes: [] };
+        }
+
+        // Separa por quebra de linha, espaço, tab, vírgula ou ponto e vírgula
+        const tokens = rawText.split(/[\s,;|\t\r\n]+/).filter(Boolean);
+        const uniqueValidSet = new Set();
+        const invalidCodes = [];
+
+        for (const token of tokens) {
+          const digitsOnly = token.replace(/\D/g, '');
+          if (!digitsOnly) continue;
+
+          if (digitsOnly.length > 7) {
+            invalidCodes.push({
+              code: digitsOnly,
+              digits: digitsOnly.length
+            });
+          } else {
+            uniqueValidSet.add(digitsOnly);
+          }
+        }
+
+        return {
+          validCodes: Array.from(uniqueValidSet),
+          invalidCodes
+        };
+      }
+
+      function buildInvalidCodesMessage(invalidCodes, actionLabel = 'inserir') {
+        if (!invalidCodes || invalidCodes.length === 0) return '';
+
+        if (invalidCodes.length === 1) {
+          const item = invalidCodes[0];
+          return `Não foi possível ${actionLabel}: o código "${item.code}" possui ${item.digits} dígitos (o limite máximo permitido é de até 7 dígitos por código).`;
+        }
+
+        const preview = invalidCodes
+          .slice(0, 5)
+          .map(item => `"${item.code}" (${item.digits} dígitos)`)
+          .join(', ');
+        const extra = invalidCodes.length > 5 ? ` e mais ${invalidCodes.length - 5} código(s)` : '';
+        return `Não foi possível ${actionLabel}: foram identificados ${invalidCodes.length} códigos com mais de 7 dígitos — ${preview}${extra}. Corrija para no máximo 7 dígitos por código.`;
+      }
+
+      function showInputValidationError(messageHtml, plainToastMessage) {
+        dom.inputValidationAlertText.innerHTML = messageHtml;
+        dom.inputValidationAlert.classList.add('visible');
+        dom.secCodesInput.classList.add('has-error');
+        if (plainToastMessage) {
+          showToast(plainToastMessage, 'error');
+        }
+      }
+
+      function clearInputValidationError() {
+        dom.inputValidationAlert.classList.remove('visible');
+        dom.inputValidationAlertText.innerHTML = '';
+        dom.secCodesInput.classList.remove('has-error');
+      }
+
+      dom.btnCloseInputAlert.addEventListener('click', clearInputValidationError);
+
+      function updateInputBadges() {
+        const { validCodes, invalidCodes } = inspectSecCodes(dom.secCodesInput.value);
+        dom.badgeValidCount.textContent = `${validCodes.length} código${validCodes.length === 1 ? '' : 's'} válido${validCodes.length === 1 ? '' : 's'}`;
+
+        if (invalidCodes.length > 0) {
+          dom.badgeTruncatedCount.style.display = 'inline-block';
+          dom.badgeTruncatedCount.textContent = `${invalidCodes.length} inválido${invalidCodes.length === 1 ? '' : 's'} (>7 dígitos)`;
+          const msg = buildInvalidCodesMessage(invalidCodes, 'processar');
+          showInputValidationError(`<strong>Bloqueado:</strong> ${escapeHtml(msg)}`, null);
+        } else {
+          dom.badgeTruncatedCount.style.display = 'none';
+          clearInputValidationError();
+        }
+      }
+
+      // 1) Bloqueio estrito no evento PASTE (colagem)
+      dom.secCodesInput.addEventListener('paste', (e) => {
+        const clipboardData = e.clipboardData || window.clipboardData;
+        if (!clipboardData) return;
+
+        const pastedText = clipboardData.getData('text') || '';
+        const { validCodes, invalidCodes } = inspectSecCodes(pastedText);
+
+        // Verifica também se a junção do texto colado com o conteúdo atual no cursor criaria um código > 7 dígitos
+        const el = dom.secCodesInput;
+        const start = el.selectionStart ?? el.value.length;
+        const end = el.selectionEnd ?? el.value.length;
+        const combinedText = el.value.slice(0, start) + pastedText + el.value.slice(end);
+        const combinedCheck = inspectSecCodes(combinedText);
+
+        const detectedInvalids = invalidCodes.length > 0 ? invalidCodes : combinedCheck.invalidCodes;
+
+        if (detectedInvalids.length > 0) {
+          e.preventDefault();
+          const msg = buildInvalidCodesMessage(detectedInvalids, 'colar');
+          showInputValidationError(`<strong>Colagem bloqueada:</strong> ${escapeHtml(msg)}`, msg);
+          return;
+        }
+
+        // Todos os códigos colados têm até 7 dígitos: permite colar normalmente e confirma
+        clearInputValidationError();
+        if (validCodes.length > 0) {
+          setTimeout(() => {
+            updateInputBadges();
+            showToast(`${validCodes.length} código(s) válido(s) (até 7 dígitos) colado(s) com sucesso.`, 'success');
+          }, 0);
+        }
+      });
+
+      // 2) Bloqueio estrito de digitação contínua acima de 7 dígitos no mesmo bloco numérico
+      dom.secCodesInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          executeSupabaseQuery();
+          return;
+        }
+
+        // Permite teclas de controle, navegação e separadores (Enter, Espaço, Vírgula, Ponto e Vírgula, Tab, Backspace, Delete, Setas)
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const allowedControlKeys = new Set([
+          'Backspace', 'Delete', 'Tab', 'Enter', 'Escape',
+          'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+          'Home', 'End', ' ', ',', ';'
+        ]);
+        if (allowedControlKeys.has(e.key)) return;
+
+        // Se digitou um número (0-9), verifica quantos dígitos o bloco numérico atual já possui
+        if (/^\d$/.test(e.key)) {
+          const el = dom.secCodesInput;
+          const start = el.selectionStart ?? el.value.length;
+          const end = el.selectionEnd ?? el.value.length;
+          const nextValue = el.value.slice(0, start) + e.key + el.value.slice(end);
+          const { invalidCodes } = inspectSecCodes(nextValue);
+
+          if (invalidCodes.length > 0) {
+            e.preventDefault();
+            const item = invalidCodes[0];
+            const msg = `Não é permitido digitar mais que 7 dígitos por código: "${item.code}" atingiria ${item.digits} dígitos. Use Enter, espaço ou vírgula para iniciar o próximo código.`;
+            showInputValidationError(`<strong>Limite de 7 dígitos atingido:</strong> ${escapeHtml(msg)}`, msg);
+          }
+        }
+      });
+
+      dom.secCodesInput.addEventListener('input', updateInputBadges);
+
+      /* ----------------------------------------------------------------------
+         7. CONSULTA NO SUPABASE (TABELA dados_aptas) — AUTODETECÇÃO DE COLUNAS E TIPOS
+         ---------------------------------------------------------------------- */
+      let detectedSchemaCache = null;
+
+      function normalizeColumnKey(key) {
+        return String(key || '')
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[\s_-]+/g, '_');
+      }
+
+      function mapDatabaseRow(row) {
+        const normalizedMap = {};
+        for (const [k, v] of Object.entries(row || {})) {
+          normalizedMap[normalizeColumnKey(k)] = v !== undefined && v !== null ? String(v).trim() : '';
+        }
+
+        const getField = (...aliases) => {
+          for (const alias of aliases) {
+            const norm = normalizeColumnKey(alias);
+            if (normalizedMap[norm] !== undefined) return normalizedMap[norm];
+          }
+          return '';
+        };
+
+        const status = getField('status', 'situacao', 'situação');
+        const nte = getField('nte');
+        const municipio = getField('municipio', 'município');
+        const cod_sec = getField('cod_sec', 'cod sec', 'codsec', 'codigo_sec');
+        const cod_inep = getField('cod_inep', 'cod inep', 'codinep', 'codigo_inep');
+        const unidade_escolar = getField('unidade_escolar', 'unidade escolar', 'escola', 'nome_escola');
+
+        return {
+          rowId: `${cod_sec}|${cod_inep}|${unidade_escolar}|${status}`,
+          nte,
+          municipio,
+          cod_sec,
+          cod_inep,
+          unidade_escolar,
+          status,
+          isNonApta: !isStatusApta(status)
+        };
+      }
+
+      async function supabaseRestGet(queryString) {
+        const url = `${SUPABASE_URL}/rest/v1/dados_aptas?${queryString}`;
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'apikey': SUPABASE_KEY,
+            'Authorization': `Bearer ${SUPABASE_KEY}`,
+            'Accept': 'application/json'
+          }
+        });
+
+        if (!response.ok) {
+          let errDetail = `HTTP ${response.status}`;
+          try {
+            const errJson = await response.json();
+            errDetail = errJson.message || errJson.hint || errJson.details || errDetail;
+          } catch (_) {}
+          const err = new Error(errDetail);
+          err.status = response.status;
+          throw err;
+        }
+
+        return await response.json();
+      }
+
+      async function detectSecColumnInfo() {
+        if (detectedSchemaCache) return detectedSchemaCache;
+
+        // Busca 1 registro de amostra para descobrir o nome exato e o tipo (string ou number) da coluna de código SEC
+        const sampleRows = await supabaseRestGet('select=*&limit=1');
+        if (Array.isArray(sampleRows) && sampleRows.length > 0) {
+          const sample = sampleRows[0];
+          const rawKeys = Object.keys(sample);
+          const secKey = rawKeys.find(k => {
+            const norm = normalizeColumnKey(k);
+            return norm === 'cod_sec' || norm === 'codsec' || norm === 'codigo_sec';
+          });
+
+          if (secKey) {
+            const sampleVal = sample[secKey];
+            const isNumeric = typeof sampleVal === 'number';
+            detectedSchemaCache = { secColumn: secKey, isNumeric, tableEmpty: false };
+            return detectedSchemaCache;
+          }
+        } else if (Array.isArray(sampleRows) && sampleRows.length === 0) {
+          detectedSchemaCache = { secColumn: 'cod_sec', isNumeric: false, tableEmpty: true };
+          return detectedSchemaCache;
+        }
+
+        detectedSchemaCache = { secColumn: 'cod_sec', isNumeric: false, tableEmpty: false };
+        return detectedSchemaCache;
+      }
+
+      function buildPostgrestInFilter(columnName, values) {
+        // Colunas com espaço ou maiúsculas precisam de aspas duplas no PostgREST
+        const needsQuotes = /[^a-z0-9_]/.test(columnName);
+        const formattedCol = needsQuotes ? `"${columnName}"` : columnName;
+        const encodedCol = encodeURIComponent(formattedCol);
+
+        const serializedValues = values.map(v => {
+          if (typeof v === 'number') return String(v);
+          const escaped = String(v).replace(/"/g, '\\"');
+          return `"${escaped}"`;
+        }).join(',');
+
+        return `${encodedCol}=in.(${encodeURIComponent(serializedValues)})`;
+      }
+
+      async function queryChunkFromSupabase(chunkCodes, schemaInfo) {
+        const candidateCols = schemaInfo.secColumn
+          ? [schemaInfo.secColumn]
+          : ['cod_sec', 'cod sec', 'COD_SEC', 'COD SEC'];
+
+        // Prepara variações (string original, sem zeros à esquerda, padStart 7 e numérico)
+        const stringVariants = new Set();
+        const numericVariants = new Set();
+
+        chunkCodes.forEach(c => {
+          stringVariants.add(c);
+          const stripped = c.replace(/^0+/, '');
+          if (stripped) stringVariants.add(stripped);
+          if (c.length < 7) stringVariants.add(c.padStart(7, '0'));
+          const num = Number(c);
+          if (!Number.isNaN(num)) numericVariants.add(num);
+        });
+
+        let lastError = null;
+
+        for (const col of candidateCols) {
+          // Define ordem de tentativa de tipo conforme amostra detectada
+          const attemptLists = schemaInfo.isNumeric
+            ? [Array.from(numericVariants), Array.from(stringVariants)]
+            : [Array.from(stringVariants), Array.from(numericVariants)];
+
+          for (const valuesList of attemptLists) {
+            if (!valuesList.length) continue;
+            try {
+              const filterParam = buildPostgrestInFilter(col, valuesList);
+              const rows = await supabaseRestGet(`select=*&${filterParam}`);
+              if (Array.isArray(rows) && rows.length > 0) {
+                detectedSchemaCache = { secColumn: col, isNumeric: typeof valuesList[0] === 'number', tableEmpty: false };
+                return rows;
+              }
+              // Se retornou 0 linhas na primeira tentativa de tipo, tenta o outro tipo (ex: texto vs inteiro) antes de concluir vazio
+              lastError = null;
+            } catch (err) {
+              lastError = err;
+              // Se for erro de sintaxe de tipo (ex: invalid input syntax for type integer), tenta a próxima variação
+              continue;
+            }
+          }
+        }
+
+        if (lastError) throw lastError;
+        return [];
+      }
+
+      async function executeSupabaseQuery(codesOverride = null) {
+        if (!codesOverride) {
+          const inspection = inspectSecCodes(dom.secCodesInput.value);
+          if (inspection.invalidCodes.length > 0) {
+            const msg = buildInvalidCodesMessage(inspection.invalidCodes, 'consultar');
+            showInputValidationError(`<strong>Consulta bloqueada:</strong> ${escapeHtml(msg)}`, msg);
+            dom.secCodesInput.focus();
+            return;
+          }
+        }
+
+        const parsed = codesOverride
+          ? { validCodes: codesOverride, invalidCodes: [] }
+          : inspectSecCodes(dom.secCodesInput.value);
+
+        const codes = parsed.validCodes;
+
+        if (!codes.length) {
+          showToast('Cole pelo menos um código SEC válido (até 7 dígitos) antes de aplicar.', 'warning');
+          dom.secCodesInput.focus();
+          return;
+        }
+
+        setLoading(true);
+        state.lastSearchedCodes = codes;
+
+        try {
+          const schemaInfo = await detectSecColumnInfo();
+
+          if (schemaInfo.tableEmpty) {
+            showToast('A tabela dados_aptas no Supabase retornou vazia (0 registros ou bloqueio de permissão RLS).', 'warning');
+          }
+
+          const CHUNK_SIZE = 100;
+          const collectedRows = [];
+
+          for (let i = 0; i < codes.length; i += CHUNK_SIZE) {
+            const chunk = codes.slice(i, i + CHUNK_SIZE);
+            const rows = await queryChunkFromSupabase(chunk, schemaInfo);
+            collectedRows.push(...rows);
+          }
+
+          // Deduplica e mapeia linhas
+          const seenRecords = new Set();
+          const mappedRows = [];
+
+          for (const raw of collectedRows) {
+            const mapped = mapDatabaseRow(raw);
+            const dedupKey = `${mapped.cod_sec}|${mapped.cod_inep}|${mapped.unidade_escolar}|${mapped.status}`;
+            if (!seenRecords.has(dedupKey)) {
+              seenRecords.add(dedupKey);
+              mappedRows.push(mapped);
+            }
+          }
+
+          // Identifica códigos buscados que não retornaram registro
+          const foundSecNormalized = new Set();
+          mappedRows.forEach(r => {
+            foundSecNormalized.add(r.cod_sec);
+            foundSecNormalized.add(r.cod_sec.replace(/^0+/, '') || r.cod_sec);
+            if (r.cod_sec.length < 7) foundSecNormalized.add(r.cod_sec.padStart(7, '0'));
+          });
+
+          state.notFoundCodes = codes.filter(c => {
+            const norm = c.replace(/^0+/, '') || c;
+            const padded = c.padStart(7, '0');
+            return !foundSecNormalized.has(c) && !foundSecNormalized.has(norm) && !foundSecNormalized.has(padded);
+          });
+
+          state.rawData = mappedRows;
+          state.selectedRowIds.clear();
+          state.columnFilters = {};
+          state.onlyYellowFilter = false;
+
+          applyAllFiltersAndRender();
+
+          const nonAptaCount = mappedRows.filter(r => r.isNonApta).length;
+          if (mappedRows.length === 0) {
+            showToast(`Nenhum registro encontrado em dados_aptas para os ${codes.length} código(s) informado(s).`, 'warning');
+          } else if (nonAptaCount > 0) {
+            showToast(`${mappedRows.length} registro(s) carregado(s). Atenção: ${nonAptaCount} diferente(s) de APTA!`, 'warning');
+          } else {
+            showToast(`${mappedRows.length} registro(s) carregado(s). Todas as escolas estão APTAS!`, 'success');
+          }
+        } catch (err) {
+          console.error('Erro ao consultar Supabase:', err);
+          showToast(`Erro ao consultar Supabase: ${err.message || 'Falha de conexão'}`, 'error');
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      function setLoading(isLoading) {
+        dom.btnApplyCodes.disabled = isLoading;
+        dom.btnRefresh.disabled = isLoading;
+        if (isLoading) {
+          dom.refreshIcon.classList.add('spin');
+          dom.btnApplyCodes.innerHTML = `<svg class="spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>Buscando...</span>`;
+        } else {
+          dom.refreshIcon.classList.remove('spin');
+          dom.btnApplyCodes.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>Aplicar</span>`;
+        }
+      }
+
+      dom.btnApplyCodes.addEventListener('click', () => executeSupabaseQuery());
+
+      dom.btnRefresh.addEventListener('click', () => {
+        if (state.lastSearchedCodes.length > 0) {
+          executeSupabaseQuery(state.lastSearchedCodes);
+        } else if (dom.secCodesInput.value.trim()) {
+          executeSupabaseQuery();
+        } else {
+          showToast('Insira códigos SEC para atualizar a consulta.', 'info');
+        }
+      });
+
+      dom.btnClearInput.addEventListener('click', () => {
+        dom.secCodesInput.value = '';
+        state.rawData = [];
+        state.filteredData = [];
+        state.selectedRowIds.clear();
+        state.lastSearchedCodes = [];
+        state.notFoundCodes = [];
+        state.columnFilters = {};
+        state.onlyYellowFilter = false;
+        state.sortColumn = null;
+        clearInputValidationError();
+        updateInputBadges();
+        applyAllFiltersAndRender();
+      });
+
+      /* ----------------------------------------------------------------------
+         8. FILTRAGEM (BOLINHA AMARELA + FUNIS DE COLUNA) & ORDENAÇÃO
+         ---------------------------------------------------------------------- */
+      function updateSelectionUI() {
+        const totalSelected = state.selectedRowIds.size;
+
+        if (totalSelected > 0) {
+          dom.selectionPill.classList.add('visible');
+          dom.selectionCountText.textContent = `${totalSelected} selecionada${totalSelected === 1 ? '' : 's'}`;
+        } else {
+          dom.selectionPill.classList.remove('visible');
+        }
+
+        // Sincroniza estado do checkbox mestre do cabeçalho com as linhas visíveis
+        if (state.filteredData.length === 0) {
+          dom.selectAllRowsCheckbox.checked = false;
+          dom.selectAllRowsCheckbox.indeterminate = false;
+          dom.selectAllRowsCheckbox.disabled = true;
+        } else {
+          dom.selectAllRowsCheckbox.disabled = false;
+          const visibleSelectedCount = state.filteredData.filter(r => state.selectedRowIds.has(r.rowId)).length;
+          dom.selectAllRowsCheckbox.checked = visibleSelectedCount === state.filteredData.length;
+          dom.selectAllRowsCheckbox.indeterminate = visibleSelectedCount > 0 && visibleSelectedCount < state.filteredData.length;
+        }
+      }
+
+      dom.selectAllRowsCheckbox.addEventListener('change', (e) => {
+        const shouldSelect = e.target.checked;
+        state.filteredData.forEach(row => {
+          if (shouldSelect) {
+            state.selectedRowIds.add(row.rowId);
+          } else {
+            state.selectedRowIds.delete(row.rowId);
+          }
+        });
+        renderTableRows();
+        updateSelectionUI();
+      });
+
+      dom.btnClearSelection.addEventListener('click', () => {
+        state.selectedRowIds.clear();
+        renderTableRows();
+        updateSelectionUI();
+      });
+
+      dom.tableBody.addEventListener('change', (e) => {
+        if (e.target.matches('input.row-select-cb')) {
+          const rowId = e.target.getAttribute('data-row-id');
+          const tr = e.target.closest('tr');
+          if (e.target.checked) {
+            state.selectedRowIds.add(rowId);
+            if (tr) tr.classList.add('row-selected');
+          } else {
+            state.selectedRowIds.delete(rowId);
+            if (tr) tr.classList.remove('row-selected');
+          }
+          updateSelectionUI();
+        }
+      });
+
+      function applyAllFiltersAndRender() {
+        let result = [...state.rawData];
+
+        // 1) Filtro rápido da "Bolinha Amarela" (apenas diferentes de APTA)
+        if (state.onlyYellowFilter) {
+          result = result.filter(row => row.isNonApta);
+        }
+
+        // 2) Filtros por coluna (funis)
+        for (const [colKey, allowedSet] of Object.entries(state.columnFilters)) {
+          if (allowedSet && allowedSet instanceof Set) {
+            result = result.filter(row => allowedSet.has(String(row[colKey] ?? '')));
+          }
+        }
+
+        // 3) Classificação (ordenação)
+        if (state.sortColumn) {
+          const col = state.sortColumn;
+          const dir = state.sortDirection === 'asc' ? 1 : -1;
+          const isNumeric = NUMERIC_COLUMNS.has(col);
+
+          result.sort((a, b) => {
+            const valA = String(a[col] ?? '');
+            const valB = String(b[col] ?? '');
+
+            if (isNumeric) {
+              const numA = parseFloat(valA.replace(/\D/g, ''));
+              const numB = parseFloat(valB.replace(/\D/g, ''));
+              if (!isNaN(numA) && !isNaN(numB) && numA !== numB) {
+                return (numA - numB) * dir;
+              }
+            }
+            return valA.localeCompare(valB, 'pt-BR', { numeric: true, sensitivity: 'base' }) * dir;
+          });
+        }
+
+        state.filteredData = result;
+
+        updateStatsAndBanners();
+        updateFunnelIndicators();
+        updateSortIndicators();
+        renderTableRows();
+        updateSelectionUI();
+      }
+
+      function updateStatsAndBanners() {
+        const totalSearched = state.lastSearchedCodes.length;
+        const totalFound = state.rawData.length;
+        const nonAptaRows = state.rawData.filter(r => r.isNonApta);
+        const totalNonApta = nonAptaRows.length;
+        const totalApta = totalFound - totalNonApta;
+
+        dom.statSearched.textContent = totalSearched;
+        dom.statFound.textContent = totalFound;
+        dom.statApta.textContent = totalApta;
+        dom.statNonApta.textContent = totalNonApta;
+        dom.yellowBtnCount.textContent = totalNonApta;
+
+        // Não encontrados
+        if (state.notFoundCodes.length > 0) {
+          dom.statNotFoundChip.style.display = 'inline-flex';
+          dom.statNotFound.textContent = state.notFoundCodes.length;
+          dom.statNotFoundChip.title = `Códigos não encontrados: ${state.notFoundCodes.join(', ')}`;
+        } else {
+          dom.statNotFoundChip.style.display = 'none';
+        }
+
+        // Estado visual da Bolinha Amarela
+        dom.btnYellowFilter.classList.toggle('active', state.onlyYellowFilter);
+
+        // Banner detalhado de situações diferentes de APTA encontradas
+        if (totalNonApta > 0) {
+          const statusCounts = {};
+          nonAptaRows.forEach(r => {
+            const st = (r.status || 'SEM STATUS').toUpperCase();
+            statusCounts[st] = (statusCounts[st] || 0) + 1;
+          });
+
+          const breakdownStr = Object.entries(statusCounts)
+            .map(([st, count]) => `${st}: ${count}`)
+            .join('  •  ');
+
+          dom.nonAptaAlertText.textContent = `Foram identificadas ${totalNonApta} escola(s) com situação diferente de APTA (destacadas em amarelo):`;
+          dom.nonAptaBreakdown.textContent = breakdownStr;
+          dom.nonAptaAlertBanner.classList.add('visible');
+        } else {
+          dom.nonAptaAlertBanner.classList.remove('visible');
+        }
+
+        // Habilita/desabilita botões de exportação
+        const hasExportable = state.filteredData.length > 0;
+        dom.btnExportExcel.disabled = !hasExportable;
+        dom.btnExportPdf.disabled = !hasExportable;
+      }
+
+      function updateFunnelIndicators() {
+        const activeCols = Object.keys(state.columnFilters);
+        document.querySelectorAll('.funnel-btn').forEach(btn => {
+          const col = btn.getAttribute('data-funnel');
+          btn.classList.toggle('has-filter', activeCols.includes(col));
+        });
+
+        const hasAnyFilter = activeCols.length > 0 || state.onlyYellowFilter;
+        dom.btnResetAllFilters.style.display = hasAnyFilter ? 'inline-flex' : 'none';
+
+        if (activeCols.length > 0) {
+          dom.activeFiltersBar.classList.add('visible');
+          dom.activeFiltersList.innerHTML = activeCols.map(col => {
+            const count = state.columnFilters[col].size;
+            return `
+              <span class="filter-tag">
+                <span>${COLUMN_LABELS[col]} (${count})</span>
+                <button type="button" data-remove-filter="${col}" title="Remover filtro">✕</button>
+              </span>
+            `;
+          }).join('');
+        } else {
+          dom.activeFiltersBar.classList.remove('visible');
+          dom.activeFiltersList.innerHTML = '';
+        }
+      }
+
+      dom.activeFiltersList.addEventListener('click', (e) => {
+        const removeBtn = e.target.closest('[data-remove-filter]');
+        if (removeBtn) {
+          const col = removeBtn.getAttribute('data-remove-filter');
+          delete state.columnFilters[col];
+          applyAllFiltersAndRender();
+        }
+      });
+
+      dom.btnYellowFilter.addEventListener('click', () => {
+        if (state.rawData.length === 0) {
+          showToast('Realize uma consulta primeiro para filtrar os registros em amarelo.', 'info');
+          return;
+        }
+        state.onlyYellowFilter = !state.onlyYellowFilter;
+        applyAllFiltersAndRender();
+      });
+
+      dom.btnResetAllFilters.addEventListener('click', () => {
+        state.columnFilters = {};
+        state.onlyYellowFilter = false;
+        applyAllFiltersAndRender();
+      });
+
+      function updateSortIndicators() {
+        document.querySelectorAll('.sort-indicator').forEach(el => {
+          el.classList.remove('active');
+          el.textContent = '⇅';
+        });
+        if (state.sortColumn) {
+          const activeEl = document.getElementById(`sort-${state.sortColumn}`);
+          if (activeEl) {
+            activeEl.classList.add('active');
+            activeEl.textContent = state.sortDirection === 'asc' ? '▲' : '▼';
+          }
+        }
+      }
+
+      document.querySelectorAll('.th-sort-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const col = btn.getAttribute('data-sort');
+          if (state.sortColumn === col) {
+            state.sortDirection = state.sortDirection === 'asc' ? 'desc' : 'asc';
+          } else {
+            state.sortColumn = col;
+            state.sortDirection = 'asc';
+          }
+          applyAllFiltersAndRender();
+        });
+      });
+
+      function renderTableRows() {
+        if (state.rawData.length === 0) {
+          dom.tableBody.innerHTML = `
+            <tr>
+              <td colspan="7">
+                <div class="empty-state">
+                  <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.65;">
+                    <ellipse cx="12" cy="5" rx="9" ry="3"/>
+                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+                  </svg>
+                  <h3>Nenhuma consulta carregada</h3>
+                  <p>Cole os códigos SEC (até 7 dígitos) na caixa superior e clique em <strong>Aplicar</strong>.</p>
+                </div>
+              </td>
+            </tr>
+          `;
+          return;
+        }
+
+        if (state.filteredData.length === 0) {
+          dom.tableBody.innerHTML = `
+            <tr>
+              <td colspan="7">
+                <div class="empty-state">
+                  <h3>Nenhum registro corresponde aos filtros aplicados</h3>
+                  <p>Ajuste ou limpe os filtros de coluna / bolinha amarela para visualizar os registros carregados.</p>
+                </div>
+              </td>
+            </tr>
+          `;
+          return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        for (const row of state.filteredData) {
+          const tr = document.createElement('tr');
+          const isChecked = state.selectedRowIds.has(row.rowId);
+          const rowClasses = [];
+          if (row.isNonApta) rowClasses.push('row-non-apta');
+          if (isChecked) rowClasses.push('row-selected');
+          if (rowClasses.length) tr.className = rowClasses.join(' ');
+
+          const badgeClass = row.isNonApta ? 'non-apta' : 'apta';
+          const statusLabel = row.status || 'NÃO INFORMADO';
+
+          tr.innerHTML = `
+            <td class="col-checkbox">
+              <label class="row-checkbox-wrap">
+                <input type="checkbox" class="table-checkbox row-select-cb" data-row-id="${escapeHtml(row.rowId)}" ${isChecked ? 'checked' : ''} aria-label="Selecionar linha ${escapeHtml(row.cod_sec)}" />
+              </label>
+            </td>
+            <td class="mono-cell" title="${escapeHtml(row.nte)}">${escapeHtml(row.nte)}</td>
+            <td title="${escapeHtml(row.municipio)}">${escapeHtml(row.municipio)}</td>
+            <td class="mono-cell" title="${escapeHtml(row.cod_sec)}">${escapeHtml(row.cod_sec)}</td>
+            <td class="mono-cell" title="${escapeHtml(row.cod_inep)}">${escapeHtml(row.cod_inep)}</td>
+            <td title="${escapeHtml(row.unidade_escolar)}">${escapeHtml(row.unidade_escolar)}</td>
+            <td title="${escapeHtml(statusLabel)}">
+              <span class="status-badge ${badgeClass}">${escapeHtml(statusLabel)}</span>
+            </td>
+          `;
+          fragment.appendChild(tr);
+        }
+
+        dom.tableBody.innerHTML = '';
+        dom.tableBody.appendChild(fragment);
+      }
+
+      /* ----------------------------------------------------------------------
+         9. FILTRO DINÂMICO (FUNIL) COM CORRESPONDÊNCIA EXATA
+         ---------------------------------------------------------------------- */
+      function getUniqueValuesForColumn(colKey) {
+        const valuesSet = new Set();
+        state.rawData.forEach(row => {
+          valuesSet.add(String(row[colKey] ?? ''));
+        });
+
+        const arr = Array.from(valuesSet);
+        const isNumeric = NUMERIC_COLUMNS.has(colKey);
+
+        arr.sort((a, b) => {
+          if (isNumeric) {
+            const na = parseFloat(a.replace(/\D/g, ''));
+            const nb = parseFloat(b.replace(/\D/g, ''));
+            if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+          }
+          return a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
+        });
+
+        return arr;
+      }
+
+      function matchesExactSearch(optionValue, searchQuery) {
+        const q = searchQuery.trim();
+        if (!q) return true;
+
+        const valNorm = String(optionValue).trim().toLowerCase();
+        const qNorm = q.toLowerCase();
+
+        // Correspondência EXATA:
+        // Ex: se digitar "1", retorna APENAS "1" (ou "01" se ambos forem numericamente iguais como inteiro exato? Não: "1" === "1", nunca "11", "12", "21").
+        // Também permite comparar igualdade exata de string (case-insensitive)
+        return valNorm === qNorm;
+      }
+
+      function renderPopoverOptions() {
+        const colKey = state.activeFunnelCol;
+        if (!colKey) return;
+
+        const allValues = getUniqueValuesForColumn(colKey);
+        const searchTerm = dom.popoverSearchInput.value;
+        const visibleValues = allValues.filter(v => matchesExactSearch(v, searchTerm));
+
+        if (visibleValues.length === 0) {
+          dom.popoverOptionsList.innerHTML = `
+            <div style="padding:0.75rem; text-align:center; font-size:0.78rem; color:var(--text-muted);">
+              Nenhum valor exatamente igual a "<strong>${escapeHtml(searchTerm)}</strong>".
+            </div>
+          `;
+          return;
+        }
+
+        dom.popoverOptionsList.innerHTML = visibleValues.map(val => {
+          const isChecked = state.tempSelectedSet.has(val);
+          const displayLabel = val === '' ? '(Vazio)' : val;
+          return `
+            <label class="popover-option-item">
+              <input type="checkbox" value="${escapeHtml(val)}" ${isChecked ? 'checked' : ''} />
+              <span class="popover-option-label" title="${escapeHtml(displayLabel)}">${escapeHtml(displayLabel)}</span>
+            </label>
+          `;
+        }).join('');
+      }
+
+      function openFunnelPopover(colKey, triggerBtn) {
+        if (state.rawData.length === 0) {
+          showToast('Carregue dados antes de filtrar as colunas.', 'info');
+          return;
+        }
+
+        state.activeFunnelCol = colKey;
+        dom.popoverTitle.textContent = `Filtrar: ${COLUMN_LABELS[colKey]}`;
+        dom.popoverSearchInput.value = '';
+
+        const allValues = getUniqueValuesForColumn(colKey);
+        if (state.columnFilters[colKey]) {
+          state.tempSelectedSet = new Set(state.columnFilters[colKey]);
+        } else {
+          state.tempSelectedSet = new Set(allValues);
+        }
+
+        renderPopoverOptions();
+
+        // Posiciona o popover abaixo do botão de funil sem sair da tela
+        const rect = triggerBtn.getBoundingClientRect();
+        dom.filterPopover.classList.add('open');
+
+        const popWidth = 280;
+        let left = rect.left;
+        if (left + popWidth > window.innerWidth - 16) {
+          left = window.innerWidth - popWidth - 16;
+        }
+        if (left < 12) left = 12;
+
+        let top = rect.bottom + 6;
+        if (top + 340 > window.innerHeight) {
+          top = Math.max(12, rect.top - 340);
+        }
+
+        dom.filterPopover.style.left = `${left}px`;
+        dom.filterPopover.style.top = `${top}px`;
+        dom.popoverSearchInput.focus();
+      }
+
+      function closeFunnelPopover() {
+        dom.filterPopover.classList.remove('open');
+        state.activeFunnelCol = null;
+      }
+
+      document.querySelectorAll('.funnel-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const colKey = btn.getAttribute('data-funnel');
+          if (state.activeFunnelCol === colKey && dom.filterPopover.classList.contains('open')) {
+            closeFunnelPopover();
+          } else {
+            openFunnelPopover(colKey, btn);
+          }
+        });
+      });
+
+      dom.btnClosePopover.addEventListener('click', closeFunnelPopover);
+
+      document.addEventListener('click', (e) => {
+        if (dom.filterPopover.classList.contains('open') && !dom.filterPopover.contains(e.target)) {
+          closeFunnelPopover();
+        }
+      });
+
+      dom.popoverSearchInput.addEventListener('input', () => {
+        const colKey = state.activeFunnelCol;
+        if (!colKey) return;
+
+        const searchTerm = dom.popoverSearchInput.value.trim();
+        const allValues = getUniqueValuesForColumn(colKey);
+
+        // Quando o usuário digita uma pesquisa exata, pré-seleciona automaticamente a correspondência exata encontrada
+        if (searchTerm !== '') {
+          const exactMatches = allValues.filter(v => matchesExactSearch(v, searchTerm));
+          state.tempSelectedSet = new Set(exactMatches);
+        } else {
+          state.tempSelectedSet = new Set(allValues);
+        }
+
+        renderPopoverOptions();
+      });
+
+      dom.popoverOptionsList.addEventListener('change', (e) => {
+        if (e.target.matches('input[type="checkbox"]')) {
+          const val = e.target.value;
+          if (e.target.checked) {
+            state.tempSelectedSet.add(val);
+          } else {
+            state.tempSelectedSet.delete(val);
+          }
+        }
+      });
+
+      dom.btnPopoverSelectAll.addEventListener('click', () => {
+        const colKey = state.activeFunnelCol;
+        if (!colKey) return;
+        const searchTerm = dom.popoverSearchInput.value;
+        const visibleValues = getUniqueValuesForColumn(colKey).filter(v => matchesExactSearch(v, searchTerm));
+        visibleValues.forEach(v => state.tempSelectedSet.add(v));
+        renderPopoverOptions();
+      });
+
+      dom.btnPopoverUnselectAll.addEventListener('click', () => {
+        const colKey = state.activeFunnelCol;
+        if (!colKey) return;
+        const searchTerm = dom.popoverSearchInput.value;
+        const visibleValues = getUniqueValuesForColumn(colKey).filter(v => matchesExactSearch(v, searchTerm));
+        visibleValues.forEach(v => state.tempSelectedSet.delete(v));
+        renderPopoverOptions();
+      });
+
+      dom.btnPopoverClear.addEventListener('click', () => {
+        const colKey = state.activeFunnelCol;
+        if (!colKey) return;
+        delete state.columnFilters[colKey];
+        closeFunnelPopover();
+        applyAllFiltersAndRender();
+      });
+
+      dom.btnPopoverApply.addEventListener('click', () => {
+        const colKey = state.activeFunnelCol;
+        if (!colKey) return;
+
+        const allValues = getUniqueValuesForColumn(colKey);
+        if (state.tempSelectedSet.size === allValues.length) {
+          // Todos marcados = sem filtro restritivo nessa coluna
+          delete state.columnFilters[colKey];
+        } else {
+          state.columnFilters[colKey] = new Set(state.tempSelectedSet);
+        }
+
+        closeFunnelPopover();
+        applyAllFiltersAndRender();
+      });
+
+      /* ----------------------------------------------------------------------
+         10. REDIMENSIONAMENTO MANUAL DE COLUNAS NO CABEÇALHO
+         ---------------------------------------------------------------------- */
+      (function initColumnResizers() {
+        const cols = dom.tableColGroup.querySelectorAll('col');
+        let activeResizer = null;
+        let colIndex = -1;
+        let startX = 0;
+        let startWidth = 0;
+
+        document.querySelectorAll('.col-resizer').forEach(resizer => {
+          resizer.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            colIndex = parseInt(resizer.getAttribute('data-resize'), 10);
+            const targetCol = cols[colIndex];
+            if (!targetCol) return;
+
+            activeResizer = resizer;
+            activeResizer.classList.add('resizing');
+            startX = e.pageX;
+            startWidth = targetCol.getBoundingClientRect().width;
+            document.body.style.cursor = 'col-resize';
+          });
+        });
+
+        document.addEventListener('mousemove', (e) => {
+          if (!activeResizer) return;
+          const diff = e.pageX - startX;
+          const newWidth = Math.max(70, startWidth + diff);
+          cols[colIndex].style.width = `${newWidth}px`;
+        });
+
+        document.addEventListener('mouseup', () => {
+          if (activeResizer) {
+            activeResizer.classList.remove('resizing');
+            activeResizer = null;
+            document.body.style.cursor = '';
+          }
+        });
+      })();
+
+      /* ----------------------------------------------------------------------
+         11. EXPORTAÇÃO PARA EXCEL (.XLSX) COM CABEÇALHO AZUL E FONTE BRANCA
+         ---------------------------------------------------------------------- */
+      dom.btnExportExcel.addEventListener('click', () => {
+        if (state.filteredData.length === 0) {
+          showToast('Não há dados na tabela para exportar.', 'warning');
+          return;
+        }
+
+        try {
+          const headers = ['NTE', 'Município', 'Código SEC', 'Código INEP', 'Unidade Escolar', 'Status'];
+
+          const headerStyle = {
+            fill: {
+              patternType: 'solid',
+              fgColor: { rgb: '1D4ED8' } // Azul vibrante e institucional
+            },
+            font: {
+              name: 'Calibri',
+              sz: 11,
+              bold: true,
+              color: { rgb: 'FFFFFF' } // Fonte Branca
+            },
+            alignment: {
+              horizontal: 'center',
+              vertical: 'center'
+            },
+            border: {
+              top: { style: 'thin', color: { rgb: '1E3A8A' } },
+              bottom: { style: 'medium', color: { rgb: '1E3A8A' } },
+              left: { style: 'thin', color: { rgb: '3B82F6' } },
+              right: { style: 'thin', color: { rgb: '3B82F6' } }
+            }
+          };
+
+          const normalCellStyle = {
+            font: { name: 'Calibri', sz: 10, color: { rgb: '111827' } },
+            border: {
+              top: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              bottom: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              left: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              right: { style: 'thin', color: { rgb: 'E5E7EB' } }
+            }
+          };
+
+          const yellowAlertCellStyle = {
+            fill: {
+              patternType: 'solid',
+              fgColor: { rgb: 'FEF08A' } // Destaque amarelo suave para diferentes de APTA
+            },
+            font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '92400E' } },
+            border: {
+              top: { style: 'thin', color: { rgb: 'FACC15' } },
+              bottom: { style: 'thin', color: { rgb: 'FACC15' } },
+              left: { style: 'thin', color: { rgb: 'FACC15' } },
+              right: { style: 'thin', color: { rgb: 'FACC15' } }
+            }
+          };
+
+          const wsData = [];
+          // Linha 1: Cabeçalho Azul com Fonte Branca
+          wsData.push(headers.map(h => ({ v: h, t: 's', s: headerStyle })));
+
+          // Linhas de dados
+          state.filteredData.forEach(row => {
+            const cellStyle = row.isNonApta ? yellowAlertCellStyle : normalCellStyle;
+            wsData.push([
+              { v: row.nte, t: 's', s: cellStyle },
+              { v: row.municipio, t: 's', s: cellStyle },
+              { v: row.cod_sec, t: 's', s: cellStyle },
+              { v: row.cod_inep, t: 's', s: cellStyle },
+              { v: row.unidade_escolar, t: 's', s: cellStyle },
+              { v: row.status, t: 's', s: cellStyle }
+            ]);
+          });
+
+          const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+          // Larguras das colunas
+          ws['!cols'] = [
+            { wch: 10 },
+            { wch: 24 },
+            { wch: 16 },
+            { wch: 18 },
+            { wch: 48 },
+            { wch: 20 }
+          ];
+
+          // Altura da linha do cabeçalho
+          ws['!rows'] = [{ hpt: 26 }];
+
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'Dados_Aptas');
+
+          const dateStamp = new Date().toISOString().slice(0, 10);
+          XLSX.writeFile(wb, `Consulta_Situacao_SEC_${dateStamp}.xlsx`);
+          showToast('Arquivo Excel (.xlsx) exportado com sucesso!', 'success');
+        } catch (err) {
+          console.error('Erro ao exportar Excel:', err);
+          showToast('Erro ao gerar o arquivo Excel.', 'error');
+        }
+      });
+
+      /* ----------------------------------------------------------------------
+         11. EXPORTAÇÃO PARA EXCEL (.XLSX) — CABEÇALHO AZUL E LINHAS LIMPAS
+         ---------------------------------------------------------------------- */
+      function getRowsForExport() {
+        if (state.selectedRowIds.size > 0) {
+          // Prioriza as linhas marcadas via checkbox (respeitando ordem atual visível e depois demais selecionadas)
+          const orderedSelected = [];
+          const addedIds = new Set();
+
+          for (const row of state.filteredData) {
+            if (state.selectedRowIds.has(row.rowId)) {
+              orderedSelected.push(row);
+              addedIds.add(row.rowId);
+            }
+          }
+          for (const row of state.rawData) {
+            if (state.selectedRowIds.has(row.rowId) && !addedIds.has(row.rowId)) {
+              orderedSelected.push(row);
+            }
+          }
+          return { rows: orderedSelected, isFromSelection: true };
+        }
+
+        // Nenhuma checkbox marcada: exporta todas as linhas visíveis/filtradas
+        return { rows: state.filteredData, isFromSelection: false };
+      }
+
+      dom.btnExportExcel.addEventListener('click', () => {
+        const { rows: exportRows, isFromSelection } = getRowsForExport();
+
+        if (exportRows.length === 0) {
+          showToast('Não há dados na tabela para exportar.', 'warning');
+          return;
+        }
+
+        try {
+          const headers = ['NTE', 'Município', 'Código SEC', 'Código INEP', 'Unidade Escolar', 'Status'];
+
+          const headerStyle = {
+            fill: {
+              patternType: 'solid',
+              fgColor: { rgb: '1D4ED8' } // Cabeçalho Azul
+            },
+            font: {
+              name: 'Calibri',
+              sz: 11,
+              bold: true,
+              color: { rgb: 'FFFFFF' } // Fonte Branca
+            },
+            alignment: {
+              horizontal: 'center',
+              vertical: 'center'
+            },
+            border: {
+              top: { style: 'thin', color: { rgb: '1E3A8A' } },
+              bottom: { style: 'medium', color: { rgb: '1E3A8A' } },
+              left: { style: 'thin', color: { rgb: '3B82F6' } },
+              right: { style: 'thin', color: { rgb: '3B82F6' } }
+            }
+          };
+
+          // Linhas de dados limpas e neutras (sem faixa amarela)
+          const cleanDataCellStyle = {
+            fill: {
+              patternType: 'solid',
+              fgColor: { rgb: 'FFFFFF' }
+            },
+            font: { name: 'Calibri', sz: 10, color: { rgb: '111827' } },
+            border: {
+              top: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              bottom: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              left: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              right: { style: 'thin', color: { rgb: 'E5E7EB' } }
+            }
+          };
+
+          const wsData = [];
+          // Linha 1: Cabeçalho Azul com Fonte Branca
+          wsData.push(headers.map(h => ({ v: h, t: 's', s: headerStyle })));
+
+          // Linhas de dados sem coluna de checkbox e sem destaque amarelo
+          exportRows.forEach(row => {
+            wsData.push([
+              { v: row.nte, t: 's', s: cleanDataCellStyle },
+              { v: row.municipio, t: 's', s: cleanDataCellStyle },
+              { v: row.cod_sec, t: 's', s: cleanDataCellStyle },
+              { v: row.cod_inep, t: 's', s: cleanDataCellStyle },
+              { v: row.unidade_escolar, t: 's', s: cleanDataCellStyle },
+              { v: row.status, t: 's', s: cleanDataCellStyle }
+            ]);
+          });
+
+          const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+          ws['!cols'] = [
+            { wch: 10 },
+            { wch: 24 },
+            { wch: 16 },
+            { wch: 18 },
+            { wch: 48 },
+            { wch: 20 }
+          ];
+
+          ws['!rows'] = [{ hpt: 26 }];
+
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'Dados_Aptas');
+
+          const dateStamp = new Date().toISOString().slice(0, 10);
+          XLSX.writeFile(wb, `Consulta_Situacao_SEC_${dateStamp}.xlsx`);
+          showToast(
+            isFromSelection
+              ? `Excel exportado com ${exportRows.length} linha(s) marcada(s)!`
+              : `Excel exportado com ${exportRows.length} registro(s)!`,
+            'success'
+          );
+        } catch (err) {
+          console.error('Erro ao exportar Excel:', err);
+          showToast('Erro ao gerar o arquivo Excel.', 'error');
+        }
+      });
+
+      /* ----------------------------------------------------------------------
+         11. EXPORTAÇÃO PARA EXCEL (.XLSX) — COLUNA Nº + CABEÇALHO AZUL E LINHAS LIMPAS
+         ---------------------------------------------------------------------- */
+      function getRowsForExport() {
+        if (state.selectedRowIds.size > 0) {
+          // Prioriza as linhas marcadas via checkbox (respeitando ordem atual visível e depois demais selecionadas)
+          const orderedSelected = [];
+          const addedIds = new Set();
+
+          for (const row of state.filteredData) {
+            if (state.selectedRowIds.has(row.rowId)) {
+              orderedSelected.push(row);
+              addedIds.add(row.rowId);
+            }
+          }
+          for (const row of state.rawData) {
+            if (state.selectedRowIds.has(row.rowId) && !addedIds.has(row.rowId)) {
+              orderedSelected.push(row);
+            }
+          }
+          return { rows: orderedSelected, isFromSelection: true };
+        }
+
+        // Nenhuma checkbox marcada: exporta todas as linhas visíveis/filtradas
+        return { rows: state.filteredData, isFromSelection: false };
+      }
+
+      dom.btnExportExcel.addEventListener('click', () => {
+        const { rows: exportRows, isFromSelection } = getRowsForExport();
+
+        if (exportRows.length === 0) {
+          showToast('Não há dados na tabela para exportar.', 'warning');
+          return;
+        }
+
+        try {
+          const headers = ['Nº', 'NTE', 'Município', 'Código SEC', 'Código INEP', 'Unidade Escolar', 'Status'];
+
+          const headerStyle = {
+            fill: {
+              patternType: 'solid',
+              fgColor: { rgb: '1D4ED8' } // Cabeçalho Azul
+            },
+            font: {
+              name: 'Calibri',
+              sz: 11,
+              bold: true,
+              color: { rgb: 'FFFFFF' } // Fonte Branca
+            },
+            alignment: {
+              horizontal: 'center',
+              vertical: 'center'
+            },
+            border: {
+              top: { style: 'thin', color: { rgb: '1E3A8A' } },
+              bottom: { style: 'medium', color: { rgb: '1E3A8A' } },
+              left: { style: 'thin', color: { rgb: '3B82F6' } },
+              right: { style: 'thin', color: { rgb: '3B82F6' } }
+            }
+          };
+
+          // Estilo numérico centralizado para a coluna de contagem sequencial (Nº)
+          const countCellStyle = {
+            fill: {
+              patternType: 'solid',
+              fgColor: { rgb: 'FFFFFF' }
+            },
+            font: { name: 'Calibri', sz: 10, color: { rgb: '111827' } },
+            alignment: {
+              horizontal: 'center',
+              vertical: 'center'
+            },
+            numFmt: '0',
+            border: {
+              top: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              bottom: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              left: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              right: { style: 'thin', color: { rgb: 'E5E7EB' } }
+            }
+          };
+
+          // Linhas de dados limpas e neutras (sem faixa amarela)
+          const cleanDataCellStyle = {
+            fill: {
+              patternType: 'solid',
+              fgColor: { rgb: 'FFFFFF' }
+            },
+            font: { name: 'Calibri', sz: 10, color: { rgb: '111827' } },
+            border: {
+              top: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              bottom: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              left: { style: 'thin', color: { rgb: 'E5E7EB' } },
+              right: { style: 'thin', color: { rgb: 'E5E7EB' } }
+            }
+          };
+
+          const wsData = [];
+          // Linha 1: Cabeçalho Azul com Fonte Branca
+          wsData.push(headers.map(h => ({ v: h, t: 's', s: headerStyle })));
+
+          // Linhas de dados com contagem sequencial numérica (1, 2, 3...) na primeira coluna (Nº)
+          exportRows.forEach((row, index) => {
+            wsData.push([
+              { v: index + 1, t: 'n', z: '0', s: countCellStyle },
+              { v: row.nte, t: 's', s: cleanDataCellStyle },
+              { v: row.municipio, t: 's', s: cleanDataCellStyle },
+              { v: row.cod_sec, t: 's', s: cleanDataCellStyle },
+              { v: row.cod_inep, t: 's', s: cleanDataCellStyle },
+              { v: row.unidade_escolar, t: 's', s: cleanDataCellStyle },
+              { v: row.status, t: 's', s: cleanDataCellStyle }
+            ]);
+          });
+
+          const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+          ws['!cols'] = [
+            { wch: 8 },
+            { wch: 10 },
+            { wch: 24 },
+            { wch: 16 },
+            { wch: 18 },
+            { wch: 48 },
+            { wch: 20 }
+          ];
+
+          ws['!rows'] = [{ hpt: 26 }];
+
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'Dados_Aptas');
+
+          const dateStamp = new Date().toISOString().slice(0, 10);
+          XLSX.writeFile(wb, `Consulta_Situacao_SEC_${dateStamp}.xlsx`);
+          showToast(
+            isFromSelection
+              ? `Excel exportado com ${exportRows.length} linha(s) marcada(s)!`
+              : `Excel exportado com ${exportRows.length} registro(s)!`,
+            'success'
+          );
+        } catch (err) {
+          console.error('Erro ao exportar Excel:', err);
+          showToast('Erro ao gerar o arquivo Excel.', 'error');
+        }
+      });
+
+      /* ----------------------------------------------------------------------
+         12. EXPORTAÇÃO PARA PDF (jsPDF + AutoTable) — COLUNA Nº + CABEÇALHO AZUL
+         ---------------------------------------------------------------------- */
+      dom.btnExportPdf.addEventListener('click', () => {
+        const { rows: exportRows, isFromSelection } = getRowsForExport();
+
+        if (exportRows.length === 0) {
+          showToast('Não há dados na tabela para exportar.', 'warning');
+          return;
+        }
+
+        try {
+          const { jsPDF } = window.jspdf;
+          const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+
+          const nonAptaCount = exportRows.filter(r => r.isNonApta).length;
+          const aptaCount = exportRows.length - nonAptaCount;
+
+          doc.setFontSize(14);
+          doc.setTextColor(29, 78, 216);
+          doc.text('Relatório de Situação Escolar — Dados Aptas (SEC)', 40, 38);
+
+          doc.setFontSize(9.5);
+          doc.setTextColor(71, 85, 105);
+          const nowStr = new Date().toLocaleString('pt-BR');
+          doc.text(
+            `Gerado em: ${nowStr}   |   Registros exportados: ${exportRows.length}   |   APTA: ${aptaCount}   |   Diferente de APTA: ${nonAptaCount}`,
+            40,
+            55
+          );
+
+          const bodyRows = exportRows.map((r, index) => [
+            index + 1,
+            r.nte,
+            r.municipio,
+            r.cod_sec,
+            r.cod_inep,
+            r.unidade_escolar,
+            r.status
+          ]);
+
+          doc.autoTable({
+            startY: 68,
+            head: [['Nº', 'NTE', 'Município', 'Código SEC', 'Código INEP', 'Unidade Escolar', 'Status']],
+            body: bodyRows,
+            theme: 'grid',
+            headStyles: {
+              fillColor: [29, 78, 216], // Cabeçalho Azul
+              textColor: [255, 255, 255], // Fonte Branca
+              fontStyle: 'bold',
+              fontSize: 9,
+              halign: 'left'
+            },
+            styles: {
+              fontSize: 8.5,
+              cellPadding: 5,
+              overflow: 'linebreak',
+              fillColor: [255, 255, 255],
+              textColor: [17, 24, 39]
+            },
+            alternateRowStyles: {
+              fillColor: [248, 250, 252]
+            },
+            columnStyles: {
+              0: { cellWidth: 36, halign: 'center' },
+              1: { cellWidth: 45 },
+              2: { cellWidth: 115 },
+              3: { cellWidth: 75 },
+              4: { cellWidth: 85 },
+              5: { cellWidth: 'auto' },
+              6: { cellWidth: 95 }
+            }
+          });
+
+          const dateStamp = new Date().toISOString().slice(0, 10);
+          doc.save(`Consulta_Situacao_SEC_${dateStamp}.pdf`);
+          showToast(
+            isFromSelection
+              ? `PDF exportado com ${exportRows.length} linha(s) marcada(s)!`
+              : `PDF exportado com ${exportRows.length} registro(s)!`,
+            'success'
+          );
+        } catch (err) {
+          console.error('Erro ao exportar PDF:', err);
+          showToast('Erro ao gerar o arquivo PDF.', 'error');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
